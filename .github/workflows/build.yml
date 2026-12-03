@@ -63,6 +63,7 @@ jobs:
           find . -type f -path '*/build/*.jar' -exec cp {} "$GITHUB_WORKSPACE/publish/" \;
           cp build/plugins.json "$GITHUB_WORKSPACE/publish/plugins.json"
           sed -i 's|/builds/|/main/|g' "$GITHUB_WORKSPACE/publish/plugins.json"
+          sed -i 's|/builds/|/main/|g' "$GITHUB_WORKSPACE/publish/plugins.json"
 
       - name: Publish artifacts to main
         run: |
