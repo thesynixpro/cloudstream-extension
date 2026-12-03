@@ -1,3 +1,4 @@
+
 name: Build
 
 concurrency:
@@ -26,22 +27,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout Main
         uses: actions/checkout@v4
         with:
           ref: main
-          path: src
-
-      - name: Checkout main for publishing
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          path: publish
-
-      - name: Clean old build artifacts
-        run: |
-          rm -f "$GITHUB_WORKSPACE/publish"/*.cs3
-          rm -f "$GITHUB_WORKSPACE/publish"/*.jar
+          fetch-depth: 0
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -52,29 +42,59 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Build plugins
+      - name: Clean Old Build Files
         run: |
-          cd "$GITHUB_WORKSPACE/src"
+          rm -f ./*.cs3
+          rm -f ./*.jar
+
+      - name: Build Plugins
+        run: |
           chmod +x gradlew
+
           ./gradlew make makePluginsJson
           ./gradlew ensureJarCompatibility
 
-          find . -type f -path '*/build/*.cs3' -exec cp {} "$GITHUB_WORKSPACE/publish/" \;
-          find . -type f -path '*/build/*.jar' -exec cp {} "$GITHUB_WORKSPACE/publish/" \;
-          cp build/plugins.json "$GITHUB_WORKSPACE/publish/plugins.json"
-          sed -i 's|/builds/|/main/|g' "$GITHUB_WORKSPACE/publish/plugins.json"
-          sed -i 's|/builds/|/main/|g' "$GITHUB_WORKSPACE/publish/plugins.json"
-
-      - name: Publish artifacts to main
+      - name: Copy Build Files
         run: |
-          cd "$GITHUB_WORKSPACE/publish"
+          find . -type f -path '*/build/*.cs3' \
+            -exec cp {} "$GITHUB_WORKSPACE/" \;
+
+          find . -type f -path '*/build/*.jar' \
+            -exec cp {} "$GITHUB_WORKSPACE/" \;
+
+          cp build/plugins.json "$GITHUB_WORKSPACE/plugins.json"
+
+      - name: Fix Repository Download URLs
+        run: |
+          sed -i 's|/builds/|/main/|g' plugins.json
+
+          if grep -q '/builds/' plugins.json; then
+            echo "ERROR: Old builds URLs still exist!"
+            exit 1
+          fi
+
+          echo "Checking generated plugin links..."
+          grep -o 'https://[^"]*\.cs3' plugins.json || true
+
+      - name: Verify Build Files
+        run: |
+          echo "Generated CS3 files:"
+          ls -lh ./*.cs3
+
+          echo "Generated JAR files:"
+          ls -lh ./*.jar
+
+          test -f plugins.json
+
+      - name: Publish to Main
+        run: |
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
 
           git add -A -- '*.cs3' '*.jar' plugins.json
 
           if git diff --cached --quiet; then
-            echo "No build artifact changes to publish"
+            echo "No changes to publish"
           else
             git commit -m "Build $GITHUB_SHA"
             git push origin HEAD:main
